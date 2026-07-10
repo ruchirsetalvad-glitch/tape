@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tape</title>
+<meta name="description" content="Live geopolitical tape with instant AI desk briefs.">
+<meta name="theme-color" content="#060709">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tape">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #060709; --surface: #0d0f13;
+    --glass: rgba(255,255,255,0.055); --glass-border: rgba(255,255,255,0.11);
+    --text: #f4f5f7; --slate: #8a93a6; --dim: #565e70;
+    --accent: #5b8cff; --bull: #34d399; --bear: #f87171; --amber: #fbbf24;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    background:
+      radial-gradient(1000px 500px at 85% -10%, rgba(91,140,255,0.07), transparent 60%),
+      radial-gradient(800px 400px at 0% 110%, rgba(52,211,153,0.05), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior-y: none;
+  }
+  header {
+    position: sticky; top:0; z-index:20;
+    display:flex; align-items:center; justify-content:space-between;
+    padding: calc(env(safe-area-inset-top) + 14px) 20px 12px;
+    background: rgba(6,7,9,0.72);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .brand { font-size:17px; font-weight:800; letter-spacing:5px; }
+  .hright { display:flex; align-items:center; gap:14px; }
+  .live { display:flex; align-items:center; gap:7px; font-size:10.5px; font-weight:700; letter-spacing:1.6px; }
+  .live .dot { width:8px; height:8px; border-radius:50%; }
+  .live.on  { color:var(--bull); }
+  .live.on  .dot { background:var(--bull); animation:pulse 1.2s ease-in-out infinite alternate; }
+  .live.off { color:var(--bear); }
+  .live.off .dot { background:var(--bear); box-shadow:0 0 10px rgba(248,113,113,0.4); }
+  @keyframes pulse {
+    from { box-shadow:0 0 4px 1px rgba(52,211,153,0.35); }
+    to   { box-shadow:0 0 12px 3px rgba(52,211,153,0.75); }
+  }
+  .gear { background:none; border:none; color:var(--dim); font-size:17px; cursor:pointer; padding:4px; }
+
+  #feed { padding: 10px 14px calc(env(safe-area-inset-bottom) + 32px); max-width:640px; margin:0 auto; }
+  .empty { text-align:center; color:var(--dim); font-size:13px; letter-spacing:0.5px; padding:48px 0; }
+
+  .card {
+    display:flex; gap:12px; align-items:flex-start;
+    background:var(--glass); border:1px solid var(--glass-border);
+    border-radius:18px; padding:12px 14px; margin-bottom:10px; cursor:pointer;
+    animation: enter 0.38s cubic-bezier(0.22,1,0.36,1);
+    transition: transform 0.12s ease, background 0.12s ease;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .card:active { transform:scale(0.985); background:rgba(255,255,255,0.085); }
+  @keyframes enter { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
+
+  .rail { width:3px; height:44px; border-radius:2px; flex:none; margin-top:2px; }
+  .rail.hi  { background:var(--bear);  box-shadow:0 0 8px rgba(248,113,113,0.5); }
+  .rail.mid { background:var(--amber); box-shadow:0 0 8px rgba(251,191,36,0.45); }
+  .rail.lo  { background:var(--bull);  box-shadow:0 0 8px rgba(52,211,153,0.45); }
+
+  .meta { color:var(--dim); font-size:10.5px; font-weight:600; letter-spacing:1.1px; display:flex; gap:8px; }
+  .meta .ts { font-variant-numeric:tabular-nums; font-weight:400; letter-spacing:0.6px; }
+  .headline { margin-top:6px; font-size:14.5px; font-weight:600; line-height:1.32; }
+  .card .bolt { flex:none; align-self:center; color:var(--accent); font-size:14px; }
+
+  #scrim {
+    position:fixed; inset:0; z-index:30; background:rgba(0,0,0,0.55);
+    opacity:0; pointer-events:none; transition:opacity 0.25s ease;
+  }
+  #sheet {
+    position:fixed; left:0; right:0; bottom:0; z-index:31;
+    max-height:82dvh; overflow-y:auto;
+    background:rgba(13,15,19,0.82);
+    -webkit-backdrop-filter:blur(26px); backdrop-filter:blur(26px);
+    border-top:1px solid var(--glass-border);
+    border-radius:26px 26px 0 0;
+    padding:12px 22px calc(env(safe-area-inset-bottom) + 22px);
+    transform:translateY(105%);
+    transition:transform 0.32s cubic-bezier(0.22,1,0.36,1);
+  }
+  body.sheet-open #scrim { opacity:1; pointer-events:auto; }
+  body.sheet-open #sheet { transform:none; }
+
+  .grab { width:38px; height:4px; border-radius:2px; background:rgba(86,94,112,0.4); margin:0 auto 18px; }
+  .kicker { color:var(--accent); font-size:11px; font-weight:800; letter-spacing:2.4px; }
+  #sheet-headline { margin:10px 0 18px; font-size:17px; font-weight:700; line-height:1.3; }
+
+  .label { color:var(--dim); font-size:10.5px; font-weight:800; letter-spacing:2.2px; }
+  .context { color:var(--slate); font-size:13.5px; line-height:1.5; }
+  .takeaway { display:flex; gap:12px; margin-bottom:10px; }
+  .takeaway::before { content:""; flex:none; width:5px; height:5px; border-radius:50%; background:var(--accent); margin-top:8px; }
+  .takeaway span { font-size:14.5px; font-weight:600; line-height:1.4; color:var(--text); }
+
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:6px 11px; border-radius:9px; font-size:12px; font-weight:800; letter-spacing:0.8px; font-variant-numeric:tabular-nums; }
+  .chip.bullish { color:var(--bull); background:rgba(52,211,153,0.10); border:1px solid rgba(52,211,153,0.45); box-shadow:0 0 12px rgba(52,211,153,0.22); }
+  .chip.bearish { color:var(--bear); background:rgba(248,113,113,0.10); border:1px solid rgba(248,113,113,0.45); box-shadow:0 0 12px rgba(248,113,113,0.22); }
+  .chip.neutral { color:var(--slate); background:rgba(138,147,166,0.10); border:1px solid rgba(138,147,166,0.40); }
+
+  .risk-head { display:flex; justify-content:space-between; align-items:baseline; }
+  .risk-val { font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .risk-bar { display:flex; gap:4px; margin-top:10px; }
+  .risk-bar i { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,0.07); }
+  .risk-bar i.on.hi  { background:var(--bear);  box-shadow:0 0 6px rgba(248,113,113,0.3); }
+  .risk-bar i.on.mid { background:var(--amber); box-shadow:0 0 6px rgba(251,191,36,0.3); }
+  .risk-bar i.on.lo  { background:var(--bull);  box-shadow:0 0 6px rgba(52,211,153,0.3); }
+
+  .gap-s { height:10px; } .gap-m { height:20px; } .gap-l { height:24px; }
+
+  .bone {
+    height:14px; border-radius:6px; margin-bottom:10px;
+    background: linear-gradient(100deg, rgba(255,255,255,0.06) 35%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0.06) 65%);
+    background-size: 300% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+  @keyframes shimmer { from { background-position:120% 0; } to { background-position:-80% 0; } }
+  .bone.w100{width:100%} .bone.w72{width:72%} .bone.w34{width:34%;height:10px}
+  .bone.w92{width:92%} .bone.w82{width:82%} .bone.w70{width:70%}
+  .bone.chip-b{width:62px;height:28px;border-radius:9px;display:inline-block;margin-right:8px}
+  .bone.bar-b{width:100%;height:6px;margin-top:14px}
+
+  .error {
+    text-align:center; padding:18px; border-radius:14px; cursor:pointer;
+    color:var(--slate); font-size:13px; line-height:1.4;
+    background:rgba(248,113,113,0.08); border:1px solid rgba(248,113,113,0.35);
+  }
+  .error b { display:block; color:var(--bear); margin-bottom:4px; }
+
+  .keyform label { display:block; color:var(--slate); font-size:13px; line-height:1.5; margin-bottom:12px; }
+  .keyform input {
+    width:100%; padding:12px 14px; border-radius:12px;
+    background:rgba(255,255,255,0.06); border:1px solid var(--glass-border);
+    color:var(--text); font-size:14px; outline:none;
+  }
+  .keyform input:focus { border-color:var(--accent); }
+  .keyform button {
+    width:100%; margin-top:12px; padding:13px; border:none; border-radius:12px;
+    background:var(--accent); color:#fff; font-size:14px; font-weight:700; cursor:pointer;
+  }
+  .keyform .hint { color:var(--dim); font-size:11.5px; margin-top:10px; line-height:1.5; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card, #sheet, #scrim, .bone, .live .dot { animation:none !important; transition:none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">TAPE</div>
+  <div class="hright">
+    <div class="live off" id="live"><span class="dot"></span><span id="live-text">LOADING</span></div>
+    <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
+  </div>
+</header>
+
+<main id="feed"><div class="empty" id="empty">Pulling the wire from Google News…</div></main>
+
+<div id="scrim"></div>
+<section id="sheet" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <div class="kicker" id="sheet-kicker">AI DESK BRIEF</div>
+  <h2 id="sheet-headline"></h2>
+  <div id="sheet-body"></div>
+</section>
+
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- utils */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const timeShort = (d) => {
+  const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+  if (mins < 1) return "now";
+  if (mins < 60) return mins + "m";
+  const h = Math.floor(mins / 60);
+  return h < 24 ? h + "h" : Math.floor(h / 24) + "d";
+};
+
+/* ------------------------------------------------- Google News RSS feed */
+const QUERY = 'geopolitics OR sanctions OR OPEC OR tariffs OR military OR "central bank" when:1d';
+const RSS_URL = "https://news.google.com/rss/search?q=" + encodeURIComponent(QUERY) + "&hl=en-US&gl=US&ceid=US:en";
+// GitHub Pages is static, so a public CORS relay fetches the RSS. Two, for redundancy.
+const PROXIES = [
+  (u) => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
+  (u) => "https://corsproxy.io/?url=" + encodeURIComponent(u),
+];
+
+const HI_RE  = /\b(attack|strike|war|missile|nuclear|invasion|explosion|blast|killed|troops|drone)\b/i;
+const MID_RE = /\b(sanction|tariff|opec|cyber|embargo|escalat|blockade|seiz|coup|default)\b/i;
+const riskOf = (t) => HI_RE.test(t) ? "hi" : MID_RE.test(t) ? "mid" : "lo";
+
+const seen = new Set();
+const items = new Map(); // id -> item
+
+function parseRss(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  return [...doc.querySelectorAll("item")].map((n) => {
+    const rawTitle = n.querySelector("title")?.textContent || "";
+    const cut = rawTitle.lastIndexOf(" - ");
+    const headline = cut > 20 ? rawTitle.slice(0, cut) : rawTitle;
+    const source = cut > 20 ? rawTitle.slice(cut + 3) : (n.querySelector("source")?.textContent || "wire");
+    const id = n.querySelector("guid")?.textContent || n.querySelector("link")?.textContent || rawTitle;
+    return { id, headline, source, when: new Date(n.querySelector("pubDate")?.textContent || Date.now()) };
+  }).filter((x) => x.headline);
+}
+
+async function fetchFeed() {
+  let lastErr;
+  for (const proxy of PROXIES) {
+    try {
+      const r = await fetch(proxy(RSS_URL), { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const list = parseRss(await r.text());
+      if (list.length) return list;
+      throw new Error("empty feed");
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+function setLive(on, label) {
+  $("live").className = "live " + (on ? "on" : "off");
+  $("live-text").textContent = label || (on ? "LIVE" : "OFFLINE");
+}
+
+const feed = $("feed");
+function addCard(item, prepend) {
+  $("empty")?.remove();
+  const card = document.createElement("article");
+  card.className = "card";
+  card.innerHTML = `
+    <div class="rail ${riskOf(item.headline)}"></div>
+    <div style="flex:1; min-width:0">
+      <div class="meta"><span class="ts">${timeShort(item.when)}</span>
+        <span>${esc(item.source.toUpperCase())}</span></div>
+      <div class="headline">${esc(item.headline)}</div>
+    </div>
+    <div class="bolt">⚡</div>`;
+  card.addEventListener("click", () => openSheet(item));
+  prepend ? feed.prepend(card) : feed.append(card);
+  while (feed.children.length > 100) feed.lastElementChild.remove();
+}
+
+async function refresh(first) {
+  try {
+    const list = await fetchFeed();
+    list.sort((a, b) => b.when - a.when);
+    const fresh = list.filter((x) => !seen.has(x.id));
+    fresh.forEach((x) => { seen.add(x.id); items.set(x.id, x); });
+    if (first) fresh.forEach((x) => addCard(x, false));
+    else fresh.reverse().forEach((x) => addCard(x, true));
+    setLive(true);
+  } catch (e) {
+    console.error("feed", e);
+    if (!items.size) $("empty") && ($("empty").textContent = "Couldn't reach the news feed. Retrying…");
+    setLive(false);
+  }
+}
+refresh(true);
+setInterval(() => refresh(false), 60000); // Google News RSS refresh cadence
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(false); });
+
+/* --------------------------------------------- Claude, straight from device */
+const SYSTEM = `You are a geopolitical risk analyst on a futures trading desk. You receive one news headline. Respond with ONLY a valid JSON object, no markdown fences, no prose:
+{"context":"<ONE sentence background>","trader_takeaway":["<b1>","<b2>","<b3>"],"risk_level":<int 1-10>,"tickers":[{"symbol":"<futures root e.g. ES,NQ,CL,GC,ZB,NG,ZW,6E>","sentiment":"bullish"|"bearish"|"neutral"}]}
+Rules: exactly 3 bullets, each under 20 words, each naming a concrete instrument and direction. tickers: 1-6 entries. Be decisive.`;
+
+const getKey = () => localStorage.getItem("tape_key") || "";
+const summaryCache = new Map();
+const inflight = new Map();
+
+async function summarize(item) {
+  if (summaryCache.has(item.id)) return summaryCache.get(item.id);
+  if (inflight.has(item.id)) return inflight.get(item.id);
+  const p = (async () => {
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": getKey(),
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: localStorage.getItem("tape_model") || "claude-3-5-sonnet-latest",
+          max_tokens: 1024,
+          temperature: 0.2,
+          system: SYSTEM,
+          messages: [
+            { role: "user", content: "HEADLINE: " + item.headline },
+            { role: "assistant", content: "{" },
+          ],
+        }),
+      });
+      if (r.status === 401) throw new Error("badkey");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      const raw = "{" + data.content[0].text;
+      let s;
+      try { s = JSON.parse(raw); }
+      catch { s = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); }
+      s.risk_level = Math.max(1, Math.min(10, s.risk_level | 0));
+      s.trader_takeaway = (s.trader_takeaway || []).slice(0, 3);
+      s.tickers = (s.tickers || []).slice(0, 6);
+      summaryCache.set(item.id, s);
+      if (summaryCache.size > 100) summaryCache.delete(summaryCache.keys().next().value);
+      return s;
+    } finally { inflight.delete(item.id); }
+  })();
+  inflight.set(item.id, p);
+  return p;
+}
+
+/* -------------------------------------------------------------- sheet */
+let activeId = null;
+
+const SKELETON = `
+  <div class="bone w100"></div><div class="bone w72"></div>
+  <div class="gap-m"></div><div class="bone w34"></div><div class="gap-s"></div>
+  <div class="bone w92"></div><div class="bone w82"></div><div class="bone w70"></div>
+  <div class="gap-s"></div>
+  <div><span class="bone chip-b"></span><span class="bone chip-b"></span><span class="bone chip-b"></span><span class="bone chip-b"></span></div>
+  <div class="bone bar-b"></div>`;
+
+const riskClass = (l) => l >= 8 ? "hi" : l >= 5 ? "mid" : "lo";
+
+function renderSummary(s) {
+  const arrows = { bullish:"▲", bearish:"▼", neutral:"–" };
+  const rc = riskClass(s.risk_level);
+  const col = rc === "hi" ? "var(--bear)" : rc === "mid" ? "var(--amber)" : "var(--bull)";
+  return `
+    <p class="context">${esc(s.context || "")}</p>
+    <div class="gap-m"></div>
+    <div class="label">TRADER TAKEAWAY</div><div class="gap-s"></div>
+    ${s.trader_takeaway.map((t) => `<div class="takeaway"><span>${esc(t)}</span></div>`).join("")}
+    <div class="gap-s"></div>
+    <div class="label">AFFECTED FUTURES</div><div class="gap-s"></div>
+    <div class="chips">${s.tickers.map((t) =>
+      `<span class="chip ${esc(t.sentiment || "neutral")}">/${esc((t.symbol || "?").toUpperCase())}&nbsp;&nbsp;${arrows[t.sentiment] || "–"}</span>`).join("")}</div>
+    <div class="gap-l"></div>
+    <div class="risk-head"><span class="label">RISK LEVEL</span>
+      <span class="risk-val" style="color:${col}">${s.risk_level} / 10</span></div>
+    <div class="risk-bar">${Array.from({length:10}, (_, i) =>
+      `<i class="${i < s.risk_level ? "on " + rc : ""}"></i>`).join("")}</div>`;
+}
+
+function keyForm(msg) {
+  return `<div class="keyform">
+    <label>${msg}</label>
+    <input id="key-in" type="password" placeholder="sk-ant-..." autocomplete="off" value="${esc(getKey())}">
+    <button id="key-save">Save key</button>
+    <div class="hint">Get a key at console.anthropic.com → API keys. It's stored only on this device and sent only to Anthropic — never to the website or GitHub.</div>
+  </div>`;
+}
+
+function wireKeyForm(after) {
+  $("key-save").addEventListener("click", () => {
+    const v = $("key-in").value.trim();
+    if (!v.startsWith("sk-ant-")) { $("key-in").style.borderColor = "var(--bear)"; return; }
+    localStorage.setItem("tape_key", v);
+    after && after();
+  });
+}
+
+async function openSheet(item) {
+  activeId = item.id;
+  $("sheet-kicker").textContent = "AI DESK BRIEF";
+  $("sheet-headline").textContent = item.headline;
+  document.body.classList.add("sheet-open");
+  if (navigator.vibrate) navigator.vibrate(8);
+  if (!getKey()) {
+    $("sheet-body").innerHTML = keyForm("One-time setup: paste your Anthropic API key to power the AI briefs.");
+    wireKeyForm(() => loadBrief(item));
+    return;
+  }
+  loadBrief(item);
+}
+
+async function loadBrief(item) {
+  $("sheet-body").innerHTML = SKELETON;
+  try {
+    const s = await summarize(item);
+    if (activeId !== item.id) return;
+    $("sheet-body").innerHTML = renderSummary(s);
+  } catch (e) {
+    if (activeId !== item.id) return;
+    if (String(e.message) === "badkey") {
+      $("sheet-body").innerHTML = keyForm("That key was rejected. Double-check it and save again.");
+      wireKeyForm(() => loadBrief(item));
+    } else {
+      $("sheet-body").innerHTML = `<div class="error" id="retry"><b>⟳</b>Couldn't reach the AI desk. Tap to retry.</div>`;
+      $("retry").addEventListener("click", () => loadBrief(item), { once: true });
+    }
+  }
+}
+
+function openSettings() {
+  activeId = null;
+  $("sheet-kicker").textContent = "SETTINGS";
+  $("sheet-headline").textContent = "Anthropic API key";
+  $("sheet-body").innerHTML = keyForm("Paste or update your API key. Tap any headline afterwards for an instant brief.");
+  wireKeyForm(closeSheet);
+  document.body.classList.add("sheet-open");
+}
+
+function closeSheet() { activeId = null; document.body.classList.remove("sheet-open"); }
+$("scrim").addEventListener("click", closeSheet);
+$("gear").addEventListener("click", openSettings);
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+
+/* ------------------------------------------------------- service worker */
+if ("serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
+}
+</script>
+</body>
+</html>
