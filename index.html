@@ -64,6 +64,26 @@
   .mkt .up   { color:var(--bull); }
   .mkt .down { color:var(--bear); }
 
+  /* ---- section tabs ---- */
+  #tabs {
+    display:flex; gap:8px; overflow-x:auto; scrollbar-width:none;
+    padding:10px 16px; border-bottom:1px solid var(--glass-border);
+    position:sticky; top:0; z-index:19; background:rgba(6,7,9,0.85);
+    -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px);
+  }
+  #tabs::-webkit-scrollbar { display:none; }
+  .tab {
+    flex:none; padding:7px 14px; border-radius:99px; cursor:pointer; border:1px solid var(--glass-border);
+    background:transparent; color:var(--slate); font-size:11.5px; font-weight:700; letter-spacing:1.4px;
+  }
+  .tab.active { color:var(--text); background:rgba(255,255,255,0.09); border-color:rgba(255,255,255,0.25); }
+  .tab.brief-btn { color:var(--accent); border-color:rgba(91,140,255,0.5); box-shadow:0 0 12px rgba(91,140,255,0.15); }
+
+  .story .d, .brief .d {
+    color:var(--slate); font-size:12px; line-height:1.45; margin-top:5px;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+
   /* ---- newspaper layout ---- */
   #paper { max-width:1080px; margin:0 auto; padding:18px 16px calc(env(safe-area-inset-bottom) + 40px); }
   .empty { text-align:center; color:var(--dim); font-size:13px; letter-spacing:0.5px; padding:48px 0; }
@@ -185,6 +205,15 @@
 
 <div id="mkts" hidden></div>
 
+<nav id="tabs">
+  <button class="tab brief-btn" id="brief-btn">✦ BRIEF</button>
+  <button class="tab active" data-cat="top">TOP</button>
+  <button class="tab" data-cat="world">WORLD</button>
+  <button class="tab" data-cat="economy">ECONOMY</button>
+  <button class="tab" data-cat="business">BUSINESS</button>
+  <button class="tab" data-cat="tech">TECH</button>
+</nav>
+
 <main id="paper">
   <div class="empty" id="empty">Pulling the wire…</div>
   <section id="top" hidden>
@@ -220,17 +249,22 @@ const timeShort = (d) => {
 };
 
 /* --------------------------------------------------- multi-source feeds */
-const GN = (q) => "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
+const GN  = (q) => "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
+const GNT = (t) => "https://news.google.com/rss/headlines/section/topic/" + t + "?hl=en-US&gl=US&ceid=US:en";
 const FEEDS = [
   // Reuters has no public RSS anymore — its headlines come via a Google News source filter.
-  { name: "REUTERS",    google: true,  url: GN("site:reuters.com (geopolitics OR sanctions OR OPEC OR military OR markets) when:1d") },
-  { name: "WIRE",       google: true,  url: GN('geopolitics OR sanctions OR OPEC OR tariffs OR military OR "central bank" when:1d') },
-  { name: "BBC",        google: false, url: "https://feeds.bbci.co.uk/news/world/rss.xml" },
-  { name: "AL JAZEERA", google: false, url: "https://www.aljazeera.com/xml/rss/all.xml" },
-  { name: "CNBC",       google: false, url: "https://www.cnbc.com/id/100727362/device/rss/rss.html" },
-  { name: "DW",         google: false, url: "https://rss.dw.com/rdf/rss-en-world" },
+  { name: "REUTERS",    cat: "top",      google: true,  url: GN("site:reuters.com (geopolitics OR sanctions OR OPEC OR military OR markets) when:1d") },
+  { name: "WIRE",       cat: "top",      google: true,  url: GN('geopolitics OR sanctions OR OPEC OR tariffs OR military OR "central bank" when:1d') },
+  { name: "BBC",        cat: "world",    google: false, url: "https://feeds.bbci.co.uk/news/world/rss.xml" },
+  { name: "AL JAZEERA", cat: "world",    google: false, url: "https://www.aljazeera.com/xml/rss/all.xml" },
+  { name: "GN WORLD",   cat: "world",    google: true,  url: GNT("WORLD") },
+  { name: "DW",         cat: "world",    google: false, url: "https://rss.dw.com/rdf/rss-en-world" },
+  { name: "CNBC",       cat: "business", google: false, url: "https://www.cnbc.com/id/100727362/device/rss/rss.html" },
+  { name: "GN BIZ",     cat: "business", google: true,  url: GNT("BUSINESS") },
+  { name: "GN ECON",    cat: "economy",  google: true,  url: GN('inflation OR CPI OR GDP OR "jobs report" OR "interest rate" OR "central bank" OR fed when:1d') },
+  { name: "GN TECH",    cat: "tech",     google: true,  url: GNT("TECHNOLOGY") },
   // Forex Factory economic calendar (this week's releases: CPI, NFP, rate decisions…)
-  { name: "FF CAL",     google: false, kind: "ffcal", url: "https://nfs.faireconomy.media/ff_calendar_thisweek.xml" },
+  { name: "FF CAL",     cat: "economy",  google: false, kind: "ffcal", url: "https://nfs.faireconomy.media/ff_calendar_thisweek.xml" },
 ];
 const PROXIES = [
   (u) => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
@@ -256,7 +290,7 @@ function parseFFCal(xmlText) {
     }
     return {
       id: "ffcal:" + country + title + when.getTime(),
-      headline, source: "FF · " + (impact || "EVENT").toUpperCase() + " IMPACT",
+      headline, cat: "economy", source: "FF · " + (impact || "EVENT").toUpperCase() + " IMPACT",
       when, riskOverride: impact === "High" ? "hi" : impact === "Medium" ? "mid" : "lo",
     };
   }).filter((x) => x.headline && Math.abs(x.when.getTime() - now) < 36e5 * 18); // ±18h window
@@ -273,21 +307,23 @@ function parseRss(xmlText, feed) {
     }
     const desc = (n.querySelector("description")?.textContent || "").replace(/<[^>]*>/g, "").trim();
     const id = n.querySelector("guid")?.textContent || n.querySelector("link")?.textContent || rawTitle;
-    return { id, headline, source, desc: desc.slice(0, 220),
+    return { id, headline, source, cat: feed.cat, desc: desc.slice(0, 220),
              when: new Date(n.querySelector("pubDate")?.textContent || Date.now()) };
   }).filter((x) => x.headline);
 }
 
-async function viaProxy(url) {
-  let lastErr;
-  for (const proxy of PROXIES) {
-    try {
-      const r = await fetch(proxy(url), { cache: "no-store" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return await r.text();
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
+function fetchT(url, ms = 6000) { // hard timeout so a slow relay can't stall the page
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return fetch(url, { cache: "no-store", signal: c.signal }).finally(() => clearTimeout(t));
+}
+
+function viaProxy(url) { // race both relays; first good response wins
+  return Promise.any(PROXIES.map(async (proxy) => {
+    const r = await fetchT(proxy(url));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.text();
+  }));
 }
 
 async function fetchOne(feed) {
@@ -297,16 +333,48 @@ async function fetchOne(feed) {
   return list;
 }
 
-async function fetchAll() {
-  const results = await Promise.allSettled(FEEDS.map(fetchOne));
-  const ok = results.filter((r) => r.status === "fulfilled").flatMap((r) => r.value);
-  if (!ok.length) throw (results.find((r) => r.status === "rejected")?.reason || new Error("all feeds failed"));
-  const byTitle = new Map(); // cross-outlet dedupe
-  for (const x of ok) {
-    const k = x.headline.toLowerCase().replace(/[^a-z0-9 ]/g, "").slice(0, 72);
-    if (!byTitle.has(k)) byTitle.set(k, x);
+/* Progressive collection: each feed paints the moment it lands. */
+const collected = new Map(); // titleKey -> item
+const titleKey = (h) => h.toLowerCase().replace(/[^a-z0-9 ]/g, "").slice(0, 72);
+
+let currentCat = "top";
+function visibleItems() {
+  const all = [...collected.values()].sort((a, b) => b.when - a.when);
+  const filtered = currentCat === "top"
+    ? all // TOP shows everything, ranked by recency
+    : all.filter((x) => x.cat === currentCat);
+  return filtered.slice(0, 80);
+}
+
+function mergeAndRender(list) {
+  for (const x of list) {
+    const k = titleKey(x.headline);
+    if (!collected.has(k)) collected.set(k, x);
   }
-  return [...byTitle.values()].sort((a, b) => b.when - a.when).slice(0, 80);
+  const vis = visibleItems();
+  if (vis.length) render(vis);
+  saveSnapshot([...collected.values()].sort((a, b) => b.when - a.when));
+}
+
+/* Instant paint from the last session while fresh data loads. */
+const SNAP_KEY = "tape_snap_v1";
+function saveSnapshot(list) {
+  try {
+    localStorage.setItem(SNAP_KEY, JSON.stringify(list.slice(0, 80).map((x) => ({
+      id: x.id, headline: x.headline, source: x.source, desc: x.desc || "",
+      cat: x.cat || "top", when: x.when.getTime(), riskOverride: x.riskOverride || null,
+    }))));
+  } catch (e) {}
+}
+function loadSnapshot() {
+  try {
+    const raw = localStorage.getItem(SNAP_KEY);
+    if (!raw) return;
+    const list = JSON.parse(raw).map((x) => ({ ...x, when: new Date(x.when) }));
+    for (const x of list) collected.set(titleKey(x.headline), x);
+    const vis = visibleItems();
+    if (vis.length) render(vis);
+  } catch (e) {}
 }
 
 /* -------------------------------------------------- newspaper rendering */
@@ -348,15 +416,33 @@ function render(list) {
     <div class="brief" data-id="${esc(x.id)}">
       <div class="meta">${metaLine(x)}</div>
       <div class="h">${esc(x.headline)}</div>
+      ${x.desc ? `<div class="d">${esc(x.desc)}</div>` : ""}
     </div>`).join("");
 
   $("grid").innerHTML = grid.map((x) => `
     <div class="story" data-id="${esc(x.id)}">
       <div class="rail ${riskOf(x)}"></div>
       <div><div class="meta">${metaLine(x)}</div>
-      <div class="h">${esc(x.headline)}</div></div>
+      <div class="h">${esc(x.headline)}</div>
+      ${x.desc ? `<div class="d">${esc(x.desc)}</div>` : ""}</div>
     </div>`).join("");
 }
+
+/* ------------------------------------------------------------ section tabs */
+document.querySelectorAll(".tab[data-cat]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab[data-cat]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentCat = btn.dataset.cat;
+    const vis = visibleItems();
+    if (vis.length) render(vis);
+    else {
+      $("top").hidden = true; $("rule1").hidden = true; $("kick1").hidden = true;
+      $("grid").innerHTML = "";
+    }
+    scrollTo({ top: 0 });
+  });
+});
 
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-id]");
@@ -366,13 +452,16 @@ document.addEventListener("click", (e) => {
 });
 
 async function refresh() {
-  try { render(await fetchAll()); setLive(true); }
-  catch (err) {
-    console.error("feed", err);
+  const results = await Promise.allSettled(FEEDS.map(async (f) => {
+    mergeAndRender(await fetchOne(f)); // paint per-feed, fastest first
+    setLive(true);
+  }));
+  if (results.every((r) => r.status === "rejected")) {
     const em = $("empty"); if (em) em.textContent = "Couldn't reach the news feeds. Retrying…";
     setLive(false);
   }
 }
+loadSnapshot(); // instant paint from last visit
 refresh();
 setInterval(refresh, REFRESH_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -537,6 +626,99 @@ async function loadBrief(item) {
     }
   }
 }
+
+/* ----------------------------------------------- section-wide desk brief */
+const BRIEF_SYSTEM = `You are the morning-note writer on a futures trading desk. You receive a list of current headlines. Respond with ONLY a valid JSON object, no markdown fences, no prose:
+{"overview":"<2-3 sentence read of the current tape>","themes":[{"title":"<3-6 word theme>","detail":"<one sentence: what it means for positioning>"}],"risk_level":<int 1-10>,"tickers":[{"symbol":"<futures root>","sentiment":"bullish"|"bearish"|"neutral"}]}
+Rules: 3-5 themes. tickers: 3-6 entries covering the most affected contracts. Be decisive, no hedging.`;
+
+const briefCache = new Map(); // cat -> {at, data}
+
+function renderDeskBrief(s) {
+  const arrows = { bullish:"▲", bearish:"▼", neutral:"–" };
+  const rc = riskClass(s.risk_level);
+  const col = rc === "hi" ? "var(--bear)" : rc === "mid" ? "var(--amber)" : "var(--bull)";
+  return `
+    <p class="context">${esc(s.overview || "")}</p>
+    <div class="gap-m"></div>
+    <div class="label">KEY THEMES</div><div class="gap-s"></div>
+    ${(s.themes || []).map((t) => `<div class="takeaway"><span>${esc(t.title)} — <span style="font-weight:400;color:var(--slate)">${esc(t.detail)}</span></span></div>`).join("")}
+    <div class="gap-s"></div>
+    <div class="label">TAPE POSITIONING</div><div class="gap-s"></div>
+    <div class="chips">${(s.tickers || []).map((t) =>
+      `<span class="chip ${esc(t.sentiment || "neutral")}">/${esc((t.symbol || "?").toUpperCase())}&nbsp;&nbsp;${arrows[t.sentiment] || "–"}</span>`).join("")}</div>
+    <div class="gap-l"></div>
+    <div class="risk-head"><span class="label">TAPE RISK</span>
+      <span class="risk-val" style="color:${col}">${s.risk_level} / 10</span></div>
+    <div class="risk-bar">${Array.from({length:10}, (_, i) =>
+      `<i class="${i < s.risk_level ? "on " + rc : ""}"></i>`).join("")}</div>`;
+}
+
+async function fetchDeskBrief(cat, headlines) {
+  const cached = briefCache.get(cat);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data; // 10-min cache
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": getKey(),
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: localStorage.getItem("tape_model") || "claude-3-5-sonnet-latest",
+      max_tokens: 1500,
+      temperature: 0.2,
+      system: BRIEF_SYSTEM,
+      messages: [
+        { role: "user", content: "CURRENT HEADLINES:\n" + headlines.map((h, i) => (i + 1) + ". " + h).join("\n") },
+        { role: "assistant", content: "{" },
+      ],
+    }),
+  });
+  if (r.status === 401) throw new Error("badkey");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const data = await r.json();
+  const raw = "{" + data.content[0].text;
+  let s;
+  try { s = JSON.parse(raw); }
+  catch { s = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); }
+  s.risk_level = Math.max(1, Math.min(10, s.risk_level | 0));
+  briefCache.set(cat, { at: Date.now(), data: s });
+  return s;
+}
+
+async function openDeskBrief() {
+  const vis = visibleItems().slice(0, 15);
+  if (!vis.length) return;
+  activeId = "deskbrief:" + currentCat;
+  const label = currentCat === "top" ? "FULL TAPE" : currentCat.toUpperCase();
+  $("sheet-kicker").textContent = "DESK BRIEF · " + label;
+  $("sheet-headline").textContent = "What's moving right now";
+  document.body.classList.add("sheet-open");
+  if (!getKey()) {
+    $("sheet-body").innerHTML = keyForm("One-time setup: paste your Anthropic API key to power the AI briefs.");
+    wireKeyForm(openDeskBrief);
+    return;
+  }
+  $("sheet-body").innerHTML = SKELETON;
+  const me = activeId;
+  try {
+    const s = await fetchDeskBrief(currentCat, vis.map((x) => x.headline));
+    if (activeId !== me) return;
+    $("sheet-body").innerHTML = renderDeskBrief(s);
+  } catch (e) {
+    if (activeId !== me) return;
+    if (String(e.message) === "badkey") {
+      $("sheet-body").innerHTML = keyForm("That key was rejected. Double-check it and save again.");
+      wireKeyForm(openDeskBrief);
+    } else {
+      $("sheet-body").innerHTML = `<div class="error" id="retry"><b>⟳</b>Couldn't reach the AI desk. Tap to retry.</div>`;
+      $("retry").addEventListener("click", openDeskBrief, { once: true });
+    }
+  }
+}
+$("brief-btn").addEventListener("click", openDeskBrief);
 
 function openSettings() {
   activeId = null;
