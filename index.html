@@ -497,7 +497,77 @@ const SYSTEM = `You are a geopolitical risk analyst on a futures trading desk. Y
 {"context":"<ONE sentence background>","trader_takeaway":["<b1>","<b2>","<b3>"],"risk_level":<int 1-10>,"tickers":[{"symbol":"<futures root e.g. ES,NQ,CL,GC,ZB,NG,ZW,6E>","sentiment":"bullish"|"bearish"|"neutral"}]}
 Rules: exactly 3 bullets, each under 20 words, each naming a concrete instrument and direction. tickers: 1-6 entries. Be decisive.`;
 
-const getKey = () => localStorage.getItem("tape_key") || "";
+/* ---- multi-provider AI engine (bring your own key, stored on-device) ---- */
+const PROVIDERS = {
+  gemini:     { label: "Gemini — free tier",    ph: "AIza…",    hint: "Free key at aistudio.google.com → Get API key. No card needed." },
+  anthropic:  { label: "Claude (Anthropic)",    ph: "sk-ant-…", hint: "Key at console.anthropic.com → API keys." },
+  openai:     { label: "ChatGPT (OpenAI)",      ph: "sk-…",     hint: "Key at platform.openai.com → API keys (paid API)." },
+  grok:       { label: "Grok (xAI)",            ph: "xai-…",    hint: "Key at console.x.ai (paid API)." },
+  perplexity: { label: "Perplexity",            ph: "pplx-…",   hint: "Key at perplexity.ai → Settings → API (paid API)." },
+};
+const OPENAI_STYLE = {
+  openai:     { url: "https://api.openai.com/v1/chat/completions",  model: "gpt-4o-mini" },
+  grok:       { url: "https://api.x.ai/v1/chat/completions",        model: "grok-3-mini" },
+  perplexity: { url: "https://api.perplexity.ai/chat/completions",  model: "sonar" },
+};
+const getProvider = () => localStorage.getItem("tape_provider") || "anthropic";
+const getKey = (p) => localStorage.getItem("tape_key_" + (p || getProvider()))
+  || (((p || getProvider()) === "anthropic") ? (localStorage.getItem("tape_key") || "") : "");
+
+function pickJson(raw) {
+  try { return JSON.parse(raw); }
+  catch { return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); }
+}
+
+async function callAI(system, user, maxTokens) {
+  const p = getProvider(), key = getKey(p);
+  let r, raw;
+  if (p === "anthropic") {
+    r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json", "x-api-key": key,
+        "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: localStorage.getItem("tape_model") || "claude-3-5-sonnet-latest",
+        max_tokens: maxTokens, temperature: 0.2, system: system,
+        messages: [{ role: "user", content: user }, { role: "assistant", content: "{" }],
+      }),
+    });
+    if (r.status === 401 || r.status === 403) throw new Error("badkey");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    raw = "{" + (await r.json()).content[0].text;
+  } else if (p === "gemini") {
+    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + encodeURIComponent(key), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: "application/json" },
+      }),
+    });
+    if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error("badkey");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    raw = (await r.json()).candidates[0].content.parts[0].text;
+  } else { // openai / grok / perplexity share the OpenAI wire format
+    const cfg = OPENAI_STYLE[p];
+    r = await fetch(cfg.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "authorization": "Bearer " + key },
+      body: JSON.stringify({
+        model: cfg.model, max_tokens: maxTokens, temperature: 0.2,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      }),
+    });
+    if (r.status === 401 || r.status === 403) throw new Error("badkey");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    raw = (await r.json()).choices[0].message.content;
+  }
+  return pickJson(raw);
+}
+
 const summaryCache = new Map();
 const inflight = new Map();
 
@@ -506,32 +576,7 @@ async function summarize(item) {
   if (inflight.has(item.id)) return inflight.get(item.id);
   const p = (async () => {
     try {
-      const r = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": getKey(),
-          "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
-        body: JSON.stringify({
-          model: localStorage.getItem("tape_model") || "claude-3-5-sonnet-latest",
-          max_tokens: 1024,
-          temperature: 0.2,
-          system: SYSTEM,
-          messages: [
-            { role: "user", content: "HEADLINE: " + item.headline },
-            { role: "assistant", content: "{" },
-          ],
-        }),
-      });
-      if (r.status === 401) throw new Error("badkey");
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const data = await r.json();
-      const raw = "{" + data.content[0].text;
-      let s;
-      try { s = JSON.parse(raw); }
-      catch { s = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); }
+      const s = await callAI(SYSTEM, "HEADLINE: " + item.headline, 1024);
       s.risk_level = Math.max(1, Math.min(10, s.risk_level | 0));
       s.trader_takeaway = (s.trader_takeaway || []).slice(0, 3);
       s.tickers = (s.tickers || []).slice(0, 6);
@@ -578,19 +623,32 @@ function renderSummary(s) {
 }
 
 function keyForm(msg) {
+  const cur = getProvider();
   return `<div class="keyform">
     <label>${msg}</label>
-    <input id="key-in" type="password" placeholder="sk-ant-..." autocomplete="off" value="${esc(getKey())}">
-    <button id="key-save">Save key</button>
-    <div class="hint">Get a key at console.anthropic.com → API keys. It's stored only on this device and sent only to Anthropic — never to the website or GitHub.</div>
+    <select id="prov-in" style="width:100%;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid var(--glass-border);color:var(--text);font-size:14px;margin-bottom:10px;-webkit-appearance:none;">
+      ${Object.entries(PROVIDERS).map(([k, v]) =>
+        `<option value="${k}" ${k === cur ? "selected" : ""}>${v.label}</option>`).join("")}
+    </select>
+    <input id="key-in" type="password" placeholder="${PROVIDERS[cur].ph}" autocomplete="off" value="${esc(getKey(cur))}">
+    <button id="key-save">Save</button>
+    <div class="hint" id="key-hint">${PROVIDERS[cur].hint} Your key is stored only on this device and sent only to that AI provider — never to the website or GitHub.</div>
   </div>`;
 }
 
 function wireKeyForm(after) {
+  $("prov-in").addEventListener("change", () => {
+    const p = $("prov-in").value;
+    $("key-in").placeholder = PROVIDERS[p].ph;
+    $("key-in").value = getKey(p);
+    $("key-hint").textContent = PROVIDERS[p].hint + " Your key is stored only on this device and sent only to that AI provider — never to the website or GitHub.";
+  });
   $("key-save").addEventListener("click", () => {
-    const v = $("key-in").value.trim();
-    if (!v.startsWith("sk-ant-")) { $("key-in").style.borderColor = "var(--bear)"; return; }
-    localStorage.setItem("tape_key", v);
+    const p = $("prov-in").value, v = $("key-in").value.trim();
+    if (v.length < 8) { $("key-in").style.borderColor = "var(--bear)"; return; }
+    localStorage.setItem("tape_provider", p);
+    localStorage.setItem("tape_key_" + p, v);
+    summaryCache.clear(); briefCache.clear(); // fresh engine, fresh answers
     after && after();
   });
 }
@@ -602,7 +660,7 @@ async function openSheet(item) {
   document.body.classList.add("sheet-open");
   if (navigator.vibrate) navigator.vibrate(8);
   if (!getKey()) {
-    $("sheet-body").innerHTML = keyForm("One-time setup: paste your Anthropic API key to power the AI briefs.");
+    $("sheet-body").innerHTML = keyForm("One-time setup: choose an AI engine and paste its key to power the briefs.");
     wireKeyForm(() => loadBrief(item));
     return;
   }
@@ -657,32 +715,8 @@ function renderDeskBrief(s) {
 async function fetchDeskBrief(cat, headlines) {
   const cached = briefCache.get(cat);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data; // 10-min cache
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": getKey(),
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true",
-    },
-    body: JSON.stringify({
-      model: localStorage.getItem("tape_model") || "claude-3-5-sonnet-latest",
-      max_tokens: 1500,
-      temperature: 0.2,
-      system: BRIEF_SYSTEM,
-      messages: [
-        { role: "user", content: "CURRENT HEADLINES:\n" + headlines.map((h, i) => (i + 1) + ". " + h).join("\n") },
-        { role: "assistant", content: "{" },
-      ],
-    }),
-  });
-  if (r.status === 401) throw new Error("badkey");
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  const data = await r.json();
-  const raw = "{" + data.content[0].text;
-  let s;
-  try { s = JSON.parse(raw); }
-  catch { s = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); }
+  const s = await callAI(BRIEF_SYSTEM,
+    "CURRENT HEADLINES:\n" + headlines.map((h, i) => (i + 1) + ". " + h).join("\n"), 1500);
   s.risk_level = Math.max(1, Math.min(10, s.risk_level | 0));
   briefCache.set(cat, { at: Date.now(), data: s });
   return s;
@@ -697,7 +731,7 @@ async function openDeskBrief() {
   $("sheet-headline").textContent = "What's moving right now";
   document.body.classList.add("sheet-open");
   if (!getKey()) {
-    $("sheet-body").innerHTML = keyForm("One-time setup: paste your Anthropic API key to power the AI briefs.");
+    $("sheet-body").innerHTML = keyForm("One-time setup: choose an AI engine and paste its key to power the briefs.");
     wireKeyForm(openDeskBrief);
     return;
   }
@@ -724,7 +758,7 @@ function openSettings() {
   activeId = null;
   $("sheet-kicker").textContent = "SETTINGS";
   $("sheet-headline").textContent = "Anthropic API key";
-  $("sheet-body").innerHTML = keyForm("Paste or update your API key. Tap any headline afterwards for an instant brief.");
+  $("sheet-body").innerHTML = keyForm("Pick your AI engine (Gemini has a free tier) and paste its key. Tap any headline afterwards for an instant brief.");
   wireKeyForm(closeSheet);
   document.body.classList.add("sheet-open");
 }
